@@ -178,6 +178,12 @@ export const haptics = {
 };
 
 export function buildInviteLink(roomCode: string): string {
+  if (!isInsideTelegram() && typeof window !== 'undefined') {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.searchParams.set('room', roomCode);
+    return url.toString();
+  }
   const bot = import.meta.env.VITE_BOT_USERNAME || 'ShatranjArenaBot';
   const shortName = import.meta.env.VITE_MINI_APP_SHORT_NAME || '';
   if (shortName) {

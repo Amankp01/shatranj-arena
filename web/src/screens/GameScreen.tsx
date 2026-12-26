@@ -114,9 +114,16 @@ export function GameScreen({
   const [reviewProgress, setReviewProgress] = useState({ cur: 0, total: 0 });
   const [reviewSummary, setReviewSummary] = useState<ReviewSummary | null>(null);
 
-  // Live synced clock tick for display
+  // Live synced clock tick for display (using local receivedAt to avoid server/client clock skew)
   const [nowTick, setNowTick] = useState(Date.now());
   const lastSoundPlyRef = useRef(0);
+  const receivedAtRef = useRef(Date.now());
+
+  useEffect(() => {
+    if (isOnline && onlineGame) {
+      receivedAtRef.current = Date.now();
+    }
+  }, [isOnline, onlineGame?.serverNow, onlineGame?.moves.length, onlineGame?.status]);
 
   const playerColor: PieceColor = isOnline
     ? onlineGame!.black?.id === user.id
@@ -140,10 +147,16 @@ export function GameScreen({
   const reason = isOnline ? onlineGame!.resultReason : localReason;
   const isFinished = isReviewOnly || (isOnline ? onlineGame!.status === 'finished' : Boolean(localWinner));
 
-  // Sync orientation on online game change
+  // Sync orientation & reset transient state on new online game (e.g. rematch)
   useEffect(() => {
     if (isOnline && onlineGame) {
       setOrientation(onlineGame.black?.id === user.id ? 'b' : 'w');
+      lastSoundPlyRef.current = 0;
+      setShowGameOver(false);
+      setReviewMode(false);
+      setReviewSummary(null);
+      setViewPly(null);
+      setHintMove(null);
     }
   }, [isOnline, onlineGame?.id, user.id]);
 
@@ -247,7 +260,7 @@ export function GameScreen({
     if (onlineGame.status !== 'active' || onlineGame.moves.length < 1) {
       return { whiteMs: onlineGame.whiteMs, blackMs: onlineGame.blackMs };
     }
-    const elapsed = Math.max(0, nowTick - onlineGame.serverNow);
+    const elapsed = Math.max(0, nowTick - receivedAtRef.current);
     return {
       whiteMs: onlineGame.turn === 'w' ? Math.max(0, onlineGame.whiteMs - elapsed) : onlineGame.whiteMs,
       blackMs: onlineGame.turn === 'b' ? Math.max(0, onlineGame.blackMs - elapsed) : onlineGame.blackMs,

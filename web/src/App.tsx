@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_RATING,
   DEFAULT_UNLOCKED_ITEMS,
@@ -59,9 +59,15 @@ export function App() {
   const [user, setUser] = useState<UserProfile>(FALLBACK_USER);
   const [view, setView] = useState<ViewState>({ kind: 'tab', tab: 'home' });
   const [onlineGame, setOnlineGame] = useState<OnlineGameState | null>(null);
+  const onlineGameIdRef = useRef<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [roomBusy, setRoomBusy] = useState(false);
   const [socketConnected, setSocketConnected] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    onlineGameIdRef.current = onlineGame?.id ?? null;
+  }, [onlineGame?.id]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -120,8 +126,8 @@ export function App() {
 
     const onConnect = () => {
       setSocketConnected(true);
-      if (onlineGame?.id) {
-        socket.emit('game:sync', { gameId: onlineGame.id });
+      if (onlineGameIdRef.current) {
+        socket.emit('game:sync', { gameId: onlineGameIdRef.current });
       }
     };
     const onDisconnect = () => setSocketConnected(false);
@@ -168,10 +174,10 @@ export function App() {
     void refreshMe().then((res) => {
       const startParam = res?.startParam || getStartParam();
       if (!startParam) return;
-      if (startParam.startsWith('room_')) {
-        const roomCode = startParam.slice(5).trim().toUpperCase();
+      if (startParam.startsWith('room_') || /^[A-Z0-9]{6}$/i.test(startParam)) {
+        const roomCode = startParam.startsWith('room_') ? startParam.slice(5).trim().toUpperCase() : startParam.trim().toUpperCase();
         if (roomCode.length >= 4) {
-          socket.emit('room:join', { roomCode });
+          void handleJoinFriendRoom(roomCode);
         }
       } else if (startParam === 'puzzle') {
         setView({ kind: 'tab', tab: 'puzzle' });
@@ -210,6 +216,47 @@ export function App() {
       kind: 'game-computer',
       config: { difficulty: cfg.difficulty, playerColor, timeControlId: cfg.timeControlId },
     });
+  }
+
+  async function handleCreateFriendRoom(tc: TimeControl['id'], color: PieceColor | 'random') {
+    setRoomBusy(true);
+    try {
+      const res = await api.createRoom(tc, color);
+      setOnlineGame(res.game);
+      getArenaSocket().emit('game:sync', { gameId: res.game.id });
+      showToast(`Room ${res.game.roomCode} ready! Share the code.`);
+    } catch (err) {
+      showToast((err as Error).message || 'Could not create room. Is the server running?');
+    } finally {
+      setRoomBusy(false);
+    }
+  }
+
+  async function handleJoinFriendRoom(roomCode: string) {
+    setRoomBusy(true);
+    try {
+      const res = await api.joinRoom(roomCode.trim().toUpperCase());
+      setOnlineGame(res.game);
+      getArenaSocket().emit('game:sync', { gameId: res.game.id });
+      if (res.game.status === 'active') {
+        setView({ kind: 'game-online' });
+      }
+    } catch (err) {
+      showToast((err as Error).message || 'Could not join room.');
+    } finally {
+      setRoomBusy(false);
+    }
+  }
+
+  async function handleCancelFriendRoom(gameId: string) {
+    try {
+      await api.cancelRoom(gameId);
+      getArenaSocket().emit('room:cancel', { gameId });
+    } catch {
+      // Clear local state regardless
+    }
+    setOnlineGame((prev) => (prev?.id === gameId ? null : prev));
+    showToast('Room cancelled.');
   }
 
   async function handleReviewPastGame(gameId: string) {
@@ -255,13 +302,15 @@ export function App() {
         <HomeScreen
           lang={lang}
           searching={searching}
+          roomBusy={roomBusy}
           waitingRoom={onlineGame?.status === 'waiting' ? onlineGame : null}
           activeOnlineGame={onlineGame?.status === 'active' ? onlineGame : null}
           onStartComputer={handleStartComputer}
           onJoinQueue={(tc) => socket.emit('queue:join', { timeControlId: tc })}
           onLeaveQueue={() => socket.emit('queue:leave')}
-          onCreateFriendRoom={(tc, color) => socket.emit('room:create', { timeControlId: tc, colorPreference: color })}
-          onJoinFriendRoom={(code) => socket.emit('room:join', { roomCode: code })}
+          onCreateFriendRoom={(tc, color) => void handleCreateFriendRoom(tc, color)}
+          onJoinFriendRoom={(code) => void handleJoinFriendRoom(code)}
+          onCancelFriendRoom={(id) => void handleCancelFriendRoom(id)}
           onResumeOnline={() => setView({ kind: 'game-online' })}
           onOpenPuzzle={() => setView({ kind: 'tab', tab: 'puzzle' })}
         />

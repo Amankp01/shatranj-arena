@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Chess, type Square } from 'chess.js';
 import { Chessboard, type PieceDropHandlerArgs, type SquareHandlerArgs } from 'react-chessboard';
 import {
@@ -42,6 +42,11 @@ export function BoardView({
 }: BoardViewProps) {
   const [selectedSq, setSelectedSq] = useState<string | null>(null);
   const [pendingPromo, setPendingPromo] = useState<{ from: string; to: string; color: PieceColor } | null>(null);
+
+  // Clear stale selection whenever position changes (opponent move, undo, reset, review step)
+  useEffect(() => {
+    setSelectedSq(null);
+  }, [fen]);
 
   const theme = useMemo(
     () => BOARD_THEMES.find((bt) => bt.id === boardTheme) ?? BOARD_THEMES[0],

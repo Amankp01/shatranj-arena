@@ -14,6 +14,10 @@ import { getInitData } from '../telegram/tg';
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 function getOrCreateDevUserId(): string {
+  if (typeof window !== 'undefined') {
+    const qp = new URLSearchParams(window.location.search).get('devUser');
+    if (qp && /^\d{1,12}$/.test(qp)) return qp;
+  }
   const key = 'shatranj_dev_uid';
   let id = localStorage.getItem(key);
   if (!id || !/^\d+$/.test(id)) {
@@ -64,6 +68,20 @@ export const api = {
     apiFetch<{ game: { id: string; pgn: string; fen: string; moves: OnlineGameState['moves']; winner: OnlineGameState['winner']; resultReason: string | null } }>(
       `/api/games/${encodeURIComponent(gameId)}`,
     ),
+  createRoom: (timeControlId: OnlineGameState['timeControl']['id'], colorPreference: 'w' | 'b' | 'random' = 'random') =>
+    apiFetch<{ game: OnlineGameState }>('/api/rooms', {
+      method: 'POST',
+      body: JSON.stringify({ timeControlId, colorPreference }),
+    }),
+  joinRoom: (roomCode: string) =>
+    apiFetch<{ game: OnlineGameState }>('/api/rooms/join', {
+      method: 'POST',
+      body: JSON.stringify({ roomCode }),
+    }),
+  cancelRoom: (gameId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/rooms/${encodeURIComponent(gameId)}`, {
+      method: 'DELETE',
+    }),
   getDailyPuzzle: () =>
     apiFetch<{ puzzle: DailyPuzzle; solved: boolean; puzzleStreak: number; bestPuzzleStreak: number }>('/api/puzzles/daily'),
   submitPuzzleSolve: (puzzleDate: string, movesUci: string[]) =>

@@ -13,7 +13,7 @@ import { requireAuth } from '../auth/middleware.js';
 import { getRepo } from '../db/repo.js';
 import { hasDatabase } from '../db/pool.js';
 import { createStarsInvoiceLink, getBot } from '../bot/bot.js';
-import type { GameManager } from '../game/GameManager.js';
+import { userToPlayerSummary, type GameManager } from '../game/GameManager.js';
 import { env } from '../env.js';
 
 export function createApiRouter(gameManager: GameManager) {
@@ -78,6 +78,60 @@ export function createApiRouter(gameManager: GameManager) {
   router.get('/me/games', requireAuth, async (req, res) => {
     const games = await getRepo().getRecentGamesForUser(req.authUser!.id, 25);
     res.json({ games });
+  });
+
+  // Friend room REST endpoints (reliable fallback + instant ack even while WebSocket upgrades)
+  const createRoomSchema = z.object({
+    timeControlId: z.enum(['1+0', '3+2', '5+0', '10+0']).default('3+2'),
+    colorPreference: z.enum(['w', 'b', 'random']).default('random'),
+  });
+
+  router.post('/rooms', requireAuth, async (req, res) => {
+    const parsed = createRoomSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid room options' });
+      return;
+    }
+    try {
+      const game = await gameManager.createFriendRoom(
+        userToPlayerSummary(req.authUser!),
+        parsed.data.timeControlId,
+        parsed.data.colorPreference,
+      );
+      res.status(201).json({ game: gameManager.serialize(game) });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message || 'Could not create room' });
+    }
+  });
+
+  const joinRoomSchema = z.object({
+    roomCode: z.string().trim().min(4).max(10),
+  });
+
+  router.post('/rooms/join', requireAuth, async (req, res) => {
+    const parsed = joinRoomSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Please enter a valid room code' });
+      return;
+    }
+    try {
+      const game = await gameManager.joinFriendRoom(
+        parsed.data.roomCode.toUpperCase(),
+        userToPlayerSummary(req.authUser!),
+      );
+      res.json({ game: gameManager.serialize(game) });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message || 'Could not join room' });
+    }
+  });
+
+  router.delete('/rooms/:gameId', requireAuth, (req, res) => {
+    const ok = gameManager.cancelWaitingRoom(String(req.params.gameId), req.authUser!.id);
+    if (!ok) {
+      res.status(404).json({ error: 'Waiting room not found' });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   router.get('/games/:gameId', requireAuth, async (req, res) => {

@@ -288,11 +288,17 @@ export class GameManager {
     // Reconnect if already part of the game
     if (game.white?.id === joiner.id) {
       game.connected.white = true;
+      if (game.status === 'waiting') {
+        throw new Error('This is your own room! Share the code or open in an Incognito window to test.');
+      }
       this.emit(game);
       return game;
     }
     if (game.black?.id === joiner.id) {
       game.connected.black = true;
+      if (game.status === 'waiting') {
+        throw new Error('This is your own room! Share the code or open in an Incognito window to test.');
+      }
       this.emit(game);
       return game;
     }
@@ -320,6 +326,18 @@ export class GameManager {
 
     this.emit(game);
     return game;
+  }
+
+  cancelWaitingRoom(gameId: string, userId: string): boolean {
+    const game = this.games.get(gameId);
+    if (!game || game.status !== 'waiting') return false;
+    const isOwner = game.white?.id === userId || game.black?.id === userId;
+    if (!isOwner) return false;
+
+    this.games.delete(game.id);
+    this.roomToGameId.delete(game.roomCode);
+    this.userActiveGame.delete(userId);
+    return true;
   }
 
   setConnectionStatus(userId: string, connected: boolean) {

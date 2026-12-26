@@ -59,9 +59,11 @@ async function bootstrap() {
 
   const gameManager = new GameManager({
     onStateChange: (game, state) => {
-      io.to(`game:${game.id}`).emit('game:state', state);
-      if (game.white) io.to(`user:${game.white.id}`).emit('game:state', state);
-      if (game.black) io.to(`user:${game.black.id}`).emit('game:state', state);
+      // Chain .to() calls so Socket.IO deduplicates sockets present in multiple rooms
+      let emitter = io.to(`game:${game.id}`);
+      if (game.white) emitter = emitter.to(`user:${game.white.id}`);
+      if (game.black) emitter = emitter.to(`user:${game.black.id}`);
+      emitter.emit('game:state', state);
     },
     onRematchReady: (oldGameId, newGame) => {
       const payload = { oldGameId, newGameId: newGame.id, roomCode: newGame.roomCode };
@@ -165,27 +167,65 @@ async function bootstrap() {
       }),
     );
 
-    socket.on('room:create', ({ timeControlId, colorPreference }) =>
-      guard('room', async () => {
-        if (!VALID_TC.has(timeControlId)) throw new Error('Invalid time control');
-        matchmaker.removeByUserId(user.id);
-        const game = await gameManager.createFriendRoom(
-          userToPlayerSummary(user),
-          timeControlId,
-          colorPreference ?? 'random',
-        );
-        socket.join(`game:${game.id}`);
-        socket.emit('game:state', gameManager.serialize(game));
-      }),
-    );
+    socket.on('room:create', ({ timeControlId, colorPreference }, ack) => {
+      const check = socketActionLimiter.allow(`${user.id}:room`);
+      if (!check.ok) {
+        const msg = 'Slow down — too many actions.';
+        ack?.({ ok: false, error: msg });
+        socket.emit('game:error', { code: 'RATE_LIMIT', message: msg });
+        return;
+      }
+      if (!VALID_TC.has(timeControlId)) {
+        const msg = 'Invalid time control';
+        ack?.({ ok: false, error: msg });
+        socket.emit('game:error', { code: 'ACTION_FAILED', message: msg });
+        return;
+      }
+      matchmaker.removeByUserId(user.id);
+      gameManager
+        .createFriendRoom(userToPlayerSummary(user), timeControlId, colorPreference ?? 'random')
+        .then((game) => {
+          socket.join(`game:${game.id}`);
+          ack?.({ ok: true, game: gameManager.serialize(game) });
+        })
+        .catch((err: Error) => {
+          const msg = err.message || 'Could not create room';
+          ack?.({ ok: false, error: msg });
+          socket.emit('game:error', { code: 'ACTION_FAILED', message: msg });
+        });
+    });
 
-    socket.on('room:join', ({ roomCode }) =>
-      guard('room', async () => {
-        if (!roomCode || typeof roomCode !== 'string') throw new Error('Missing room code');
-        matchmaker.removeByUserId(user.id);
-        const game = await gameManager.joinFriendRoom(roomCode, userToPlayerSummary(user));
-        socket.join(`game:${game.id}`);
-        socket.emit('game:state', gameManager.serialize(game));
+    socket.on('room:join', ({ roomCode }, ack) => {
+      const check = socketActionLimiter.allow(`${user.id}:room`);
+      if (!check.ok) {
+        const msg = 'Slow down — too many actions.';
+        ack?.({ ok: false, error: msg });
+        socket.emit('game:error', { code: 'RATE_LIMIT', message: msg });
+        return;
+      }
+      if (!roomCode || typeof roomCode !== 'string') {
+        const msg = 'Missing room code';
+        ack?.({ ok: false, error: msg });
+        socket.emit('game:error', { code: 'ACTION_FAILED', message: msg });
+        return;
+      }
+      matchmaker.removeByUserId(user.id);
+      gameManager
+        .joinFriendRoom(roomCode, userToPlayerSummary(user))
+        .then((game) => {
+          socket.join(`game:${game.id}`);
+          ack?.({ ok: true, game: gameManager.serialize(game) });
+        })
+        .catch((err: Error) => {
+          const msg = err.message || 'Could not join room';
+          ack?.({ ok: false, error: msg });
+          socket.emit('game:error', { code: 'ACTION_FAILED', message: msg });
+        });
+    });
+
+    socket.on('room:cancel', ({ gameId }) =>
+      guard('room', () => {
+        gameManager.cancelWaitingRoom(gameId, user.id);
       }),
     );
 

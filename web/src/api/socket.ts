@@ -15,7 +15,7 @@ export function getArenaSocket(): ArenaSocket {
       reconnectionAttempts: Infinity,
       reconnectionDelay: 600,
       reconnectionDelayMax: 4000,
-      transports: ['websocket', 'polling'],
+      transports: ['polling', 'websocket'],
       auth: () => getSocketAuth(),
     });
   }

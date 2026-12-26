@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Bot, Copy, Play, Puzzle, Share2, Swords, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Bot, Copy, Link2, Play, Puzzle, Share2, Swords, Users, X } from 'lucide-react';
 import {
   BOT_LEVELS,
   TIME_CONTROLS,
@@ -15,6 +15,7 @@ import { buildInviteLink, haptics, shareTelegramText } from '../telegram/tg';
 interface HomeScreenProps {
   lang: Language;
   searching: boolean;
+  roomBusy: boolean;
   waitingRoom: OnlineGameState | null;
   activeOnlineGame: OnlineGameState | null;
   onStartComputer: (cfg: { difficulty: BotDifficulty; color: PieceColor | 'random'; timeControlId: TimeControl['id'] }) => void;
@@ -22,6 +23,7 @@ interface HomeScreenProps {
   onLeaveQueue: () => void;
   onCreateFriendRoom: (timeControlId: TimeControl['id'], color: PieceColor | 'random') => void;
   onJoinFriendRoom: (roomCode: string) => void;
+  onCancelFriendRoom: (gameId: string) => void;
   onResumeOnline: () => void;
   onOpenPuzzle: () => void;
 }
@@ -36,6 +38,7 @@ const DIFF_LABEL: Record<BotDifficulty, StringKey> = {
 export function HomeScreen({
   lang,
   searching,
+  roomBusy,
   waitingRoom,
   activeOnlineGame,
   onStartComputer,
@@ -43,6 +46,7 @@ export function HomeScreen({
   onLeaveQueue,
   onCreateFriendRoom,
   onJoinFriendRoom,
+  onCancelFriendRoom,
   onResumeOnline,
   onOpenPuzzle,
 }: HomeScreenProps) {
@@ -51,7 +55,14 @@ export function HomeScreen({
   const [diff, setDiff] = useState<BotDifficulty>('medium');
   const [color, setColor] = useState<PieceColor | 'random'>('w');
   const [roomInput, setRoomInput] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'code' | 'link' | null>(null);
+
+  useEffect(() => {
+    if (waitingRoom && waitingRoom.status === 'waiting') {
+      setPanel('none');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [waitingRoom?.id, waitingRoom?.status]);
 
   const togglePanel = (next: 'online' | 'friend' | 'computer') => {
     haptics.select();
@@ -75,12 +86,23 @@ export function HomeScreen({
 
       {waitingRoom && waitingRoom.status === 'waiting' && (
         <section className="section-card" style={{ borderColor: 'var(--gold-400)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-            <span className="spinner" />
-            <strong style={{ fontSize: 13 }}>{t(lang, 'waitingFriend')}</strong>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="spinner" />
+              <strong style={{ fontSize: 13 }}>{t(lang, 'waitingFriend')}</strong>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 28, height: 28 }}
+              aria-label="Cancel room"
+              onClick={() => onCancelFriendRoom(waitingRoom.id)}
+            >
+              <X size={14} />
+            </button>
           </div>
           <div className="room-code-box" style={{ marginBottom: 10 }}>{waitingRoom.roomCode}</div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
             <button
               type="button"
               className="btn btn-gold btn-sm"
@@ -89,20 +111,33 @@ export function HomeScreen({
                 shareTelegramText(`⚔️ Play me in Shatranj Arena! Room: ${waitingRoom.roomCode}`, link);
               }}
             >
-              <Share2 size={14} />
-              {t(lang, 'shareInvite')}
+              <Share2 size={13} />
+              Share
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                const link = buildInviteLink(waitingRoom.roomCode);
+                void navigator.clipboard?.writeText(link);
+                setCopied('link');
+                setTimeout(() => setCopied(null), 1800);
+              }}
+            >
+              <Link2 size={13} />
+              {copied === 'link' ? t(lang, 'copied') : 'Link'}
             </button>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => {
                 void navigator.clipboard?.writeText(waitingRoom.roomCode);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1800);
+                setCopied('code');
+                setTimeout(() => setCopied(null), 1800);
               }}
             >
-              <Copy size={14} />
-              {copied ? t(lang, 'copied') : t(lang, 'copyCode')}
+              <Copy size={13} />
+              {copied === 'code' ? t(lang, 'copied') : 'Code'}
             </button>
           </div>
         </section>
@@ -207,9 +242,10 @@ export function HomeScreen({
             type="button"
             className="btn btn-gold btn-full"
             style={{ marginBottom: 12 }}
+            disabled={roomBusy}
             onClick={() => onCreateFriendRoom(tc, color)}
           >
-            <Users size={16} />
+            {roomBusy ? <span className="spinner" /> : <Users size={16} />}
             {t(lang, 'createRoom')}
           </button>
 
@@ -226,7 +262,7 @@ export function HomeScreen({
             <button
               type="button"
               className="btn btn-ghost"
-              disabled={roomInput.trim().length < 4}
+              disabled={roomBusy || roomInput.trim().length < 4}
               onClick={() => onJoinFriendRoom(roomInput.trim())}
             >
               {t(lang, 'joinRoom')}

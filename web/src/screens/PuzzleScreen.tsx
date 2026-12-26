@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { Flame, Lightbulb, RotateCcw, Share2, Trophy } from 'lucide-react';
 import {
@@ -35,6 +35,12 @@ export function PuzzleScreen({ lang, boardTheme, pieceSet, onStreakUpdate }: Puz
   const [showHint, setShowHint] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
+  const [waitingReply, setWaitingReply] = useState(false);
+  const replyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (replyTimerRef.current) window.clearTimeout(replyTimerRef.current);
+  }, []);
 
   useEffect(() => {
     api.getDailyPuzzle()
@@ -51,6 +57,11 @@ export function PuzzleScreen({ lang, boardTheme, pieceSet, onStreakUpdate }: Puz
   }, []);
 
   function resetPuzzle() {
+    if (replyTimerRef.current) {
+      window.clearTimeout(replyTimerRef.current);
+      replyTimerRef.current = null;
+    }
+    setWaitingReply(false);
     setFen(puzzle.fen);
     setStepIdx(0);
     setSubmittedMoves([]);
@@ -60,7 +71,7 @@ export function PuzzleScreen({ lang, boardTheme, pieceSet, onStreakUpdate }: Puz
   }
 
   function handleMove(from: string, to: string, promo?: PromotionPiece): boolean {
-    if (solved) return false;
+    if (solved || waitingReply) return false;
     const chess = new Chess(fen);
     let mv;
     try {
@@ -100,7 +111,8 @@ export function PuzzleScreen({ lang, boardTheme, pieceSet, onStreakUpdate }: Puz
         // Play opponent reply after short pause
         const replyUci = puzzle.solutionUci[stepIdx + 1];
         setStepIdx(stepIdx + 2);
-        setTimeout(() => {
+        setWaitingReply(true);
+        replyTimerRef.current = window.setTimeout(() => {
           const nextChess = new Chess(chess.fen());
           const parsed = uciToMove(replyUci);
           const rm = nextChess.move(parsed);
@@ -109,6 +121,7 @@ export function PuzzleScreen({ lang, boardTheme, pieceSet, onStreakUpdate }: Puz
             setLastMove({ from: rm.from, to: rm.to });
             sound.move();
           }
+          setWaitingReply(false);
         }, 420);
       }
       return true;
@@ -151,7 +164,7 @@ export function PuzzleScreen({ lang, boardTheme, pieceSet, onStreakUpdate }: Puz
         boardTheme={boardTheme}
         pieceSet={pieceSet}
         lang={lang}
-        interactive={!solved}
+        interactive={!solved && !waitingReply}
         allowedColor={puzzle.sideToMove}
         lastMove={lastMove}
         hintMove={hintArrow}

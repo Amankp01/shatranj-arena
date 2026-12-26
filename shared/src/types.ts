@@ -208,8 +208,15 @@ export interface ShopItem {
 export interface ClientToServerEvents {
   'queue:join': (payload: { timeControlId: TimeControl['id'] }) => void;
   'queue:leave': () => void;
-  'room:create': (payload: { timeControlId: TimeControl['id']; colorPreference?: PieceColor | 'random' }) => void;
-  'room:join': (payload: { roomCode: string }) => void;
+  'room:create': (
+    payload: { timeControlId: TimeControl['id']; colorPreference?: PieceColor | 'random' },
+    ack?: (res: { ok: boolean; game?: OnlineGameState; error?: string }) => void,
+  ) => void;
+  'room:join': (
+    payload: { roomCode: string },
+    ack?: (res: { ok: boolean; game?: OnlineGameState; error?: string }) => void,
+  ) => void;
+  'room:cancel': (payload: { gameId: string }) => void;
   'game:sync': (payload: { gameId: string }) => void;
   'game:move': (payload: { gameId: string; from: string; to: string; promotion?: PromotionPiece }) => void;
   'game:resign': (payload: { gameId: string }) => void;

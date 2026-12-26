@@ -1,0 +1,29 @@
+{
+  "name": "@shatranj/web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:stockfish": "node scripts/copy-stockfish.mjs",
+    "dev": "npm run prepare:stockfish && vite",
+    "build": "npm run prepare:stockfish && tsc -p tsconfig.json --noEmit && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@shatranj/shared": "1.0.0",
+    "chess.js": "^1.4.0",
+    "lucide-react": "^1.96.0",
+    "react": "^19.1.0",
+    "react-chessboard": "^5.12.4",
+    "react-dom": "^19.1.0",
+    "socket.io-client": "^4.8.4"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}
